@@ -842,7 +842,7 @@ def main():
     """
 
     print("=" * 60)
-    print("HOMEWORK 3: TEXT CLASSIFICATION AND CLUSTERING")
+    print("TEXT CLASSIFICATION AND CLUSTERING")
     print("=" * 60)
 
     print("\n1. Collecting the dataset...")
