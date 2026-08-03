@@ -1,13 +1,14 @@
-# hw3_text_ml_ultra.py
-# Homework 3: Text Classification and Clustering
+# pipeline.py
+# Homework 3: Text Classification and Clustering Pipeline
 
+import re
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 import matplotlib
 
-# Use a non-interactive backend to save plots without opening windows
+# Use a non-interactive backend for saving plots
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
@@ -37,10 +38,18 @@ from sklearn.svm import LinearSVC
 # ============================================================
 
 RANDOM_STATE = 42
-DOCUMENTS_PER_CLASS = 30
+
+# Number of documents selected from each category
+DOCUMENTS_PER_CLASS = 500
+
+# Percentage of documents used for testing
 TEST_SIZE = 0.25
-MAX_TFIDF_FEATURES = 1000
-SVD_COMPONENTS = 20
+
+# Maximum number of TF-IDF features
+MAX_TFIDF_FEATURES = 5000
+
+# Number of dimensions after Truncated SVD
+SVD_COMPONENTS = 100
 
 np.random.seed(RANDOM_STATE)
 
@@ -57,14 +66,14 @@ CATEGORIES = [
 
 def collect_dataset():
     """
-    Download and prepare a small subset of the 20 Newsgroups dataset.
+    Download and prepare a subset of the 20 Newsgroups dataset.
 
-    Three categories are used. The function selects 30 non-empty
-    documents from each category.
+    The function selects the specified number of non-empty documents
+    from each category.
 
     Returns:
-        df: DataFrame with text, numeric labels, and category names.
-        target_names: List containing the category names.
+        df: DataFrame containing texts and labels.
+        target_names: List of category names.
     """
 
     try:
@@ -84,7 +93,7 @@ def collect_dataset():
     texts = []
     labels = []
 
-    # Select the required number of non-empty documents from each class
+    # Select documents separately for every class
     for class_id in np.unique(dataset.target):
         class_indices = np.where(dataset.target == class_id)[0]
         selected_documents = 0
@@ -107,7 +116,8 @@ def collect_dataset():
         if selected_documents < DOCUMENTS_PER_CLASS:
             raise ValueError(
                 f"Only {selected_documents} non-empty documents were found "
-                f"for class ID {class_id}."
+                f"for class ID {class_id}. "
+                f"Requested: {DOCUMENTS_PER_CLASS}."
             )
 
     target_names = list(dataset.target_names)
@@ -142,17 +152,17 @@ def collect_dataset():
 
 def run_classification(df, target_names):
     """
-    Train and evaluate three text classification algorithms:
+    Train and evaluate three text classification models:
 
     1. Logistic Regression
     2. Linear Support Vector Classifier
     3. Multinomial Naive Bayes
 
-    TF-IDF is used to convert text into numerical features.
+    TF-IDF is used to transform text into numerical features.
 
     Returns:
         classification_results: Main metrics for each model.
-        classification_reports: Detailed metrics for every class.
+        classification_reports: Detailed metrics for each class.
     """
 
     X_train, X_test, y_train, y_test = train_test_split(
@@ -162,6 +172,9 @@ def run_classification(df, target_names):
         stratify=df["label_id"],
         random_state=RANDOM_STATE,
     )
+
+    print(f"  Training documents: {len(X_train)}")
+    print(f"  Testing documents: {len(X_test)}")
 
     classifiers = {
         "Logistic Regression": LogisticRegression(
@@ -186,7 +199,7 @@ def run_classification(df, target_names):
     for model_name, classifier in classifiers.items():
         print(f"  Training {model_name}...")
 
-        # Create a complete TF-IDF and classification pipeline
+        # Create an independent TF-IDF pipeline for each classifier
         pipeline = Pipeline(
             steps=[
                 (
@@ -195,19 +208,20 @@ def run_classification(df, target_names):
                         stop_words="english",
                         max_features=MAX_TFIDF_FEATURES,
                         lowercase=True,
+                        sublinear_tf=True,
                     ),
                 ),
                 ("classifier", classifier),
             ]
         )
 
-        # Train the pipeline
+        # Train the model
         pipeline.fit(X_train, y_train)
 
         # Predict labels for the test set
         y_pred = pipeline.predict(X_test)
 
-        # Calculate the main classification metrics
+        # Calculate summary metrics
         accuracy = accuracy_score(y_test, y_pred)
 
         macro_f1 = f1_score(
@@ -225,7 +239,7 @@ def run_classification(df, target_names):
             }
         )
 
-        # Generate detailed metrics for every class
+        # Generate detailed classification metrics
         report = classification_report(
             y_test,
             y_pred,
@@ -253,7 +267,7 @@ def run_classification(df, target_names):
     classification_results = pd.DataFrame(result_rows)
     classification_reports = pd.DataFrame(report_rows)
 
-    # Sort the models by macro F1 score
+    # Sort models by macro F1 score
     classification_results = classification_results.sort_values(
         by="Test F1 Macro",
         ascending=False,
@@ -268,19 +282,20 @@ def run_classification(df, target_names):
 
 def run_clustering(df):
     """
-    Cluster the documents using K-Means and Agglomerative Clustering.
+    Cluster text documents using K-Means and Agglomerative Clustering.
 
-    TF-IDF is used for vectorization, and Truncated SVD is used
-    for dimensionality reduction.
+    TF-IDF is used for text vectorization, while Truncated SVD
+    reduces the number of dimensions.
 
     Returns:
-        DataFrame containing ARI and NMI metrics.
+        DataFrame containing ARI and NMI clustering metrics.
     """
 
     vectorizer = TfidfVectorizer(
         stop_words="english",
         max_features=MAX_TFIDF_FEATURES,
         lowercase=True,
+        sublinear_tf=True,
     )
 
     X_tfidf = vectorizer.fit_transform(df["text"])
@@ -288,7 +303,7 @@ def run_clustering(df):
     true_labels = df["label_id"].to_numpy()
     number_of_clusters = len(np.unique(true_labels))
 
-    # Select a valid number of SVD components
+    # Ensure that the number of SVD components is valid
     number_of_components = min(
         SVD_COMPONENTS,
         X_tfidf.shape[0] - 1,
@@ -301,7 +316,10 @@ def run_clustering(df):
             "to perform dimensionality reduction."
         )
 
-    # Reduce the dimensionality of the TF-IDF matrix
+    print(f"  TF-IDF matrix shape: {X_tfidf.shape}")
+    print(f"  SVD components: {number_of_components}")
+
+    # Reduce TF-IDF dimensionality
     svd = TruncatedSVD(
         n_components=number_of_components,
         random_state=RANDOM_STATE,
@@ -376,18 +394,37 @@ def run_clustering(df):
 # 4. Results visualization
 # ============================================================
 
+def add_bar_labels(axis, decimal_places=3):
+    """
+    Add numeric labels above bars in a Matplotlib bar chart.
+    """
+
+    for container in axis.containers:
+        labels = []
+
+        for value in container.datavalues:
+            labels.append(f"{value:.{decimal_places}f}")
+
+        axis.bar_label(
+            container,
+            labels=labels,
+            padding=3,
+            fontsize=8,
+        )
+
+
 def create_plots(
     df,
     classification_results,
     clustering_results,
 ):
     """
-    Create and save visualizations for the dataset and model results.
+    Create and save plots for the dataset and experiment results.
 
-    The function creates:
-    1. Class distribution plot
-    2. Classification model comparison plot
-    3. Clustering algorithm comparison plot
+    Generated plots:
+    1. Class distribution
+    2. Classification model performance
+    3. Clustering algorithm performance
     """
 
     plots_directory = Path("results") / "plots"
@@ -409,7 +446,7 @@ def create_plots(
 
     figure, axis = plt.subplots(figsize=(10, 6))
 
-    axis.bar(
+    bars = axis.bar(
         class_counts.index,
         class_counts.values,
     )
@@ -417,21 +454,18 @@ def create_plots(
     axis.set_title("Document Distribution by Class")
     axis.set_xlabel("Text Category")
     axis.set_ylabel("Number of Documents")
-    axis.set_ylim(0, max(class_counts.values) + 5)
+    axis.set_ylim(0, max(class_counts.values) * 1.15)
 
     axis.tick_params(
         axis="x",
-        labelrotation=20,
+        labelrotation=15,
     )
 
-    # Display values above each bar
-    for index, value in enumerate(class_counts.values):
-        axis.text(
-            index,
-            value + 0.5,
-            str(value),
-            ha="center",
-        )
+    axis.bar_label(
+        bars,
+        labels=[str(value) for value in class_counts.values],
+        padding=3,
+    )
 
     figure.tight_layout()
 
@@ -462,13 +496,14 @@ def create_plots(
 
     axis = classification_plot_data.plot(
         kind="bar",
-        figsize=(11, 6),
+        figsize=(11, 7),
     )
 
     axis.set_title("Classification Model Performance")
     axis.set_xlabel("Classification Model")
     axis.set_ylabel("Score")
-    axis.set_ylim(0, 1)
+    axis.set_ylim(0, 1.05)
+
     axis.tick_params(
         axis="x",
         labelrotation=15,
@@ -476,6 +511,11 @@ def create_plots(
 
     axis.legend(
         title="Metric",
+    )
+
+    add_bar_labels(
+        axis,
+        decimal_places=3,
     )
 
     classification_figure = axis.get_figure()
@@ -508,7 +548,7 @@ def create_plots(
 
     axis = clustering_plot_data.plot(
         kind="bar",
-        figsize=(10, 6),
+        figsize=(10, 7),
     )
 
     axis.set_title("Clustering Algorithm Performance")
@@ -516,9 +556,15 @@ def create_plots(
     axis.set_ylabel("Score")
 
     minimum_score = clustering_plot_data.min().min()
-    lower_limit = min(0, minimum_score - 0.1)
+    maximum_score = clustering_plot_data.max().max()
 
-    axis.set_ylim(lower_limit, 1)
+    lower_limit = min(0, minimum_score - 0.05)
+    upper_limit = min(1, maximum_score + 0.15)
+
+    axis.set_ylim(
+        lower_limit,
+        upper_limit,
+    )
 
     axis.tick_params(
         axis="x",
@@ -527,6 +573,11 @@ def create_plots(
 
     axis.legend(
         title="Metric",
+    )
+
+    add_bar_labels(
+        axis,
+        decimal_places=3,
     )
 
     clustering_figure = axis.get_figure()
@@ -549,7 +600,57 @@ def create_plots(
 
 
 # ============================================================
-# 5. Excel engine detection
+# 5. Excel-safe text preparation
+# ============================================================
+
+# Excel does not allow some control characters in worksheet cells
+ILLEGAL_EXCEL_CHARACTERS = re.compile(
+    r"[\x00-\x08\x0B\x0C\x0E-\x1F]"
+)
+
+# Maximum number of characters allowed in one Excel cell
+EXCEL_CELL_CHARACTER_LIMIT = 32767
+
+
+def clean_excel_value(value):
+    """
+    Remove characters that are not allowed in Excel cells.
+
+    Long strings are also truncated to the maximum Excel cell length.
+    """
+
+    if not isinstance(value, str):
+        return value
+
+    cleaned_value = ILLEGAL_EXCEL_CHARACTERS.sub(
+        "",
+        value,
+    )
+
+    return cleaned_value[:EXCEL_CELL_CHARACTER_LIMIT]
+
+
+def prepare_dataframe_for_excel(dataframe):
+    """
+    Create an Excel-safe copy of a DataFrame.
+    """
+
+    cleaned_dataframe = dataframe.copy()
+
+    text_columns = cleaned_dataframe.select_dtypes(
+        include=["object", "string"],
+    ).columns
+
+    for column in text_columns:
+        cleaned_dataframe[column] = cleaned_dataframe[column].map(
+            clean_excel_value
+        )
+
+    return cleaned_dataframe
+
+
+# ============================================================
+# 6. Excel engine detection
 # ============================================================
 
 def get_excel_engine():
@@ -557,7 +658,7 @@ def get_excel_engine():
     Detect an available Excel writing engine.
 
     Returns:
-        The name of the available engine, or None if no engine is found.
+        Name of the available engine or None.
     """
 
     try:
@@ -576,7 +677,7 @@ def get_excel_engine():
 
 
 # ============================================================
-# 6. Results export
+# 7. Results export
 # ============================================================
 
 def export_results(
@@ -623,7 +724,7 @@ def export_results(
         / f"hw3_results_{timestamp}.xlsx"
     )
 
-    # Save the text dataset for Orange Data Mining
+    # Save the original text dataset for Orange Data Mining
     df[
         [
             "text",
@@ -659,35 +760,52 @@ def export_results(
     excel_engine = get_excel_engine()
 
     if excel_engine is not None:
-        with pd.ExcelWriter(
-            excel_path,
-            engine=excel_engine,
-        ) as writer:
+        # Create Excel-safe copies of all tables
+        excel_dataset = prepare_dataframe_for_excel(
             df[
                 [
                     "text",
                     "label_id",
                     "label",
                 ]
-            ].to_excel(
+            ]
+        )
+
+        excel_classification_results = prepare_dataframe_for_excel(
+            classification_results
+        )
+
+        excel_classification_reports = prepare_dataframe_for_excel(
+            classification_reports
+        )
+
+        excel_clustering_results = prepare_dataframe_for_excel(
+            clustering_results
+        )
+
+        with pd.ExcelWriter(
+            excel_path,
+            engine=excel_engine,
+        ) as writer:
+            excel_dataset.to_excel(
                 writer,
                 sheet_name="dataset",
                 index=False,
             )
 
-            classification_results.to_excel(
+            excel_classification_results.to_excel(
                 writer,
                 sheet_name="classification",
                 index=False,
             )
 
-            classification_reports.to_excel(
+            excel_classification_reports.to_excel(
                 writer,
                 sheet_name="classification_report",
                 index=False,
             )
 
-            clustering_results.to_excel(
+            excel_clustering_results.to_excel(
                 writer,
                 sheet_name="clustering",
                 index=False,
@@ -695,6 +813,7 @@ def export_results(
 
         print("\nExcel results saved to:")
         print(excel_path.resolve())
+
     else:
         print("\nThe Excel file could not be created.")
         print("Install openpyxl using:")
@@ -719,7 +838,7 @@ def export_results(
 
 def main():
     """
-    Run the complete text classification and clustering workflow.
+    Run the complete text classification and clustering pipeline.
     """
 
     print("=" * 60)
