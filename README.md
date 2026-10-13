@@ -1,4 +1,38 @@
-## Experimental Results
+# TopicLens NLP
+
+> A single reproducible pipeline for supervised text classification, unsupervised document clustering, topic inspection, visualisation, and Excel export.
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-NLP-F7931E?logo=scikitlearn&logoColor=white)
+![Dataset](https://img.shields.io/badge/Dataset-20%20Newsgroups-8A2BE2)
+
+## Workflow
+
+```mermaid
+flowchart LR
+    A[20 Newsgroups] --> B[Clean balanced subset]
+    B --> C[TF-IDF]
+    C --> D[Logistic Regression / Naive Bayes / Linear SVM]
+    C --> E[Truncated SVD]
+    E --> F[K-Means / Agglomerative clustering]
+    D --> G[Metrics and plots]
+    F --> G
+    G --> H[Excel workbook]
+```
+
+## Quick start
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+pip install numpy pandas matplotlib scikit-learn openpyxl
+python pipeline.py
+```
+
+The first run downloads the selected 20 Newsgroups documents. The pipeline uses 500 documents from each of three categories and writes tabular results and figures to a timestamped output directory.
+
+## Experimental results
 
 ### Dataset
 
